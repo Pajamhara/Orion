@@ -1,0 +1,43 @@
+/* Palette Orion — variante « Rose » de la famille Constellation / Astra / Atlas / Zenith.
+   Même structure (fond très sombre teinté, une seule couleur claire d'accent) ;
+   seule la teinte change (rose poudré). Pour ajuster les couleurs, modifie uniquement ce fichier. */
+:root,
+:root[data-theme="dark"] {
+  --bg: #181116;
+  --sidebar: #1b1318;
+  --surface: #1f161c;
+  --surface-2: #2a1f27;
+  --border: #342830;
+  --text: #f4e9ee;
+  --muted: #a8939f;
+  --accent: #ee8fb5;
+  --accent-soft: #321e29;
+  --accent-contrast: #181116;
+  --logo-bg: #2a1822;
+  --money: #ee8fb5;
+  --success: #4fb98a;
+  --warning: #e0b062;
+  --danger: #e5736b;
+  --grid: #342830;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #fbf4f7;
+  --sidebar: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f6ebf0;
+  --border: #ecdbe3;
+  --text: #2b1c25;
+  --muted: #7d6573;
+  --accent: #c2487c;
+  --accent-soft: #fbe6ef;
+  --accent-contrast: #ffffff;
+  --logo-bg: #2a1822;
+  --money: #c2487c;
+  --success: #2c9468;
+  --warning: #a8761f;
+  --danger: #cc4f47;
+  --grid: #f0e2e9;
+  color-scheme: light;
+}

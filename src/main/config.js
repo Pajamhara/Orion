@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 
 const DEFAULTS = {
+  city: null, // { name, lat, lon } : pour la météo du jour
   theme: "dark",
   currency: "EUR",
   windowWidth: 1280,
@@ -21,6 +22,11 @@ function sanitize(patch) {
   if (typeof patch.currency === "string" && /^[A-Z]{3}$/.test(patch.currency)) out.currency = patch.currency;
   for (const k of ["windowWidth", "windowHeight"]) {
     if (Number.isFinite(patch[k]) && patch[k] >= 400) out[k] = Math.round(patch[k]);
+  }
+  if (patch.city === null) out.city = null;
+  else if (patch.city && typeof patch.city.name === "string" && Number.isFinite(patch.city.lat) && Number.isFinite(patch.city.lon)
+    && Math.abs(patch.city.lat) <= 90 && Math.abs(patch.city.lon) <= 180) {
+    out.city = { name: patch.city.name.slice(0, 80), lat: patch.city.lat, lon: patch.city.lon };
   }
   for (const k of ["closeToTray", "trayHintShown"]) {
     if (typeof patch[k] === "boolean") out[k] = patch[k];

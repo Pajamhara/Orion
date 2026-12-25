@@ -9,6 +9,9 @@ Même famille visuelle que Constellation, Astra, Atlas et Zenith (fond très som
 - **Garde-robe** : une grille de photos avec recherche, filtres (catégorie, saison) et tri (récents, prix, plus ou moins portés). Une pièce par fiche : marque, couleur, taille, matière, saisons, prix payé, date d'achat, magasin, lien, notes.
 - **Photos** : jusqu'à 12 par vêtement, importées par **sélection de fichiers, glisser-déposer ou copier-coller** (Ctrl+V depuis une page web ou une capture d'écran). Elles sont redimensionnées automatiquement (JPEG 1600 px + miniature) et la première sert de couverture.
 - **Envies** : les pièces que tu hésites à acheter, avec photo, prix vu, lien, priorité (prioritaire / moyenne / basse) et notes (« pourquoi j'hésite »). Le budget total est calculé. Un clic sur **« Je l'ai acheté »** la fait passer dans la garde-robe, avec le prix réellement payé.
+- **Tenues** : associe plusieurs pièces de ta garde-robe (un haut, un bas, des chaussures…) et **porte-les d'un seul clic** : chaque pièce reçoit son port du jour (une seule fois par jour et par pièce). Les pièces sorties de la garde-robe sont ignorées et signalées. La fiche d'une pièce indique dans quelles tenues elle apparaît.
+- **Que mettre aujourd'hui ?** Choisis ta ville : Orion lit la météo du jour (service gratuit Open-Meteo, sans clé) et propose une tenue adaptée dans **ta** garde-robe : haut, bas, pull et manteau s'il fait froid, veste imperméable et parapluie s'il pleut, short et casquette s'il fait très chaud. Il tient compte des **saisons** de tes vêtements et évite ce que tu viens de porter ; « 🔄 Autre suggestion » propose une variante, « ✅ Je porte ça » enregistre les ports, et tes **tenues enregistrées** qui conviennent sont proposées.
+- **Tailles par marque** : pour chaque marque, les tailles que tu prends par catégorie (« Zara : hauts M, pantalons 38 »), ta taille habituelle par catégorie, et un avis sur la coupe (taille petit / normal / grand) avec une note. Quand tu ajoutes un vêtement, Orion te rappelle ce que tu prends d'habitude chez cette marque.
 - **Portés** : bouton « Porté aujourd'hui » sur chaque fiche, historique des portés et **coût par port** (prix ÷ nombre de portés).
 - **Sortis** : donné, vendu (avec prix de vente), usé ou perdu. La pièce reste consultable et peut être remise dans la garde-robe.
 - **Tableau de bord** : nombre de pièces, valeur de la garde-robe, achats de l'année, budget des envies, derniers ajouts, pièces les plus portées, pièces **jamais portées depuis 2 mois** (candidates au tri), envies prioritaires.
@@ -37,9 +40,9 @@ Stockées dans `%APPDATA%/Orion/` :
 
 | Élément | Contenu |
 |---|---|
-| `orion.db` (SQLite) | vêtements, catégories, ports, références des photos |
+| `orion.db` (SQLite) | vêtements, catégories, ports, tenues, notes sur les marques, références des photos |
 | `photos/` | les photos (JPEG) et leurs miniatures |
-| `config.json` | `theme`, `currency`, `windowWidth`, `windowHeight`, `closeToTray` |
+| `config.json` | `theme`, `currency`, `windowWidth`, `windowHeight`, `closeToTray`, `city` (ville de la météo) |
 
 Ne copie pas ces fichiers à la main : utilise **Sauvegarder**, qui regroupe la base et les photos dans un seul `.zip`. Une photo retirée d'une fiche (ou une fiche supprimée) est effacée du disque automatiquement.
 
@@ -72,7 +75,7 @@ Toute la palette est dans `src/renderer/styles/theme.css` (sombre et clair). Les
 
 ## Idées pour la suite
 
-Tenues (associer plusieurs pièces et les porter d'un coup), météo du jour et suggestion de tenue, valise pour un voyage, suivi des tailles par marque, rappel de saison (sortir les manteaux), import de photos HEIC, historique des prix d'une envie.
+Valise pour un voyage, suivi des tailles par marque, rappel de saison (sortir les manteaux), import de photos HEIC, historique des prix d'une envie.
 
 ## Licence
 

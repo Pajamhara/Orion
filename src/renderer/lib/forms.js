@@ -42,6 +42,7 @@
           <label class="field"><span>Couleur</span><input type="text" name="color" maxlength="40" placeholder="Ex. : bleu marine" value="${esc(s.color || "")}" /></label>
           <label class="field"><span>Taille</span><input type="text" name="size" maxlength="20" placeholder="Ex. : M, 38, 42" value="${esc(s.size || "")}" /></label>
         </div>
+        <div class="hint size-hint" id="size-hint" hidden></div>
         <label class="field"><span>Matière</span><input type="text" name="material" maxlength="60" placeholder="Ex. : 100 % coton" value="${esc(s.material || "")}" /></label>
         <div class="field"><span>Saisons <span class="muted">(aucune cochée = toutes saisons)</span></span>
           <div class="seasons">${A.state.meta.seasons.map((x) => `<label><input type="checkbox" name="season" value="${x.code}" ${seasonSet.has(x.code) ? "checked" : ""} /> ${esc(x.label)}</label>`).join("")}</div></div>
@@ -61,6 +62,23 @@
       onMount(modal, close) {
         const f = A.$("form", modal);
         A.$("[data-cancel]", modal).onclick = close;
+
+        // ----- Aide à la taille : ce que tu prends d'habitude chez cette marque -----
+        const hint = A.$("#size-hint", modal);
+        let hintTimer;
+        const FITS = { small: "taille petit", large: "taille grand" };
+        const showHint = async () => {
+          const brand = f.elements.brand.value.trim();
+          const h = brand ? await A.api("sizeHint", { brand, category_id: f.elements.category_id.value || null }) : null;
+          if (!h || (!h.usual && !h.note && h.fit === "normal")) { hint.hidden = true; return; }
+          hint.hidden = false;
+          hint.innerHTML = `${h.usual ? `Chez <b>${esc(h.brand)}</b>, tu prends en général <b>${esc(h.usual)}</b>${h.scope === "category" ? " dans cette catégorie" : ""}${h.sizes.length > 1 ? ` <span class="muted">(aussi ${h.sizes.slice(1).map((x) => esc(x.size)).join(", ")})</span>` : ""}.` : `Note sur <b>${esc(h.brand)}</b>.`}${FITS[h.fit] ? ` Coupe : ${FITS[h.fit]}.` : ""}${h.note ? ` « ${esc(h.note)} »` : ""}
+            ${h.usual && !f.elements.size.value ? ` <button type="button" class="pl-chip" id="use-size">Utiliser ${esc(h.usual)}</button>` : ""}`;
+          const use = A.$("#use-size", modal); if (use) use.onclick = () => { f.elements.size.value = h.usual; use.remove(); };
+        };
+        const queueHint = () => { clearTimeout(hintTimer); hintTimer = setTimeout(showHint, 250); };
+        f.elements.brand.addEventListener("input", queueHint); f.elements.category_id.addEventListener("change", queueHint);
+        if (s.brand) showHint();
 
         // ----- Gestion des photos -----
         const grid = A.$("#photos", modal), drop = A.$("#drop", modal), input = A.$("#file", modal);
@@ -120,6 +138,33 @@
     });
   };
 
+
+  /* ================= Ville (météo du jour) ================= */
+  A.openCityPicker = (onDone) => {
+    A.openModal({
+      title: "Choisir ma ville",
+      html: `<form novalidate>
+        <div class="hint" style="margin-bottom:10px">Orion s'en sert pour récupérer la météo du jour (service gratuit Open-Meteo) et te proposer une tenue adaptée.</div>
+        <div class="toolbar" style="margin-bottom:6px"><input type="search" name="q" placeholder="Ex. : Lyon, Montréal…" /><button class="btn primary" style="flex:none">Rechercher</button></div>
+        <div id="cities"></div><div class="form-error" role="alert"></div>
+        <div class="modal-foot">${A.state.config.city ? `<button type="button" class="btn danger" data-remove style="margin-right:auto">Retirer ma ville</button>` : ""}<button type="button" class="btn" data-cancel>Fermer</button></div></form>`,
+      onMount(modal, close) {
+        const f = A.$("form", modal), err = A.$(".form-error", modal), out = A.$("#cities", modal);
+        A.$("[data-cancel]", modal).onclick = close;
+        const save = async (c) => { await A.api("setCity", c); A.state.config = await A.api("getConfig"); close(); A.toast(c ? `Ville : ${c.name}` : "Ville retirée"); if (onDone) onDone(); };
+        const rm = A.$("[data-remove]", modal); if (rm) rm.onclick = () => save(null);
+        f.onsubmit = async (e) => {
+          e.preventDefault(); err.textContent = ""; out.innerHTML = `<div class="muted">Recherche…</div>`;
+          try {
+            const list = await A.api("searchCity", { q: f.elements.q.value });
+            out.innerHTML = list.length ? list.map((c, i) => `<button type="button" class="pick city" data-i="${i}"><span><b>${esc(c.name)}</b> <span class="muted">${esc([c.region, c.country].filter(Boolean).join(", "))}</span></span></button>`).join("") : `<div class="muted">Aucune ville trouvée.</div>`;
+            out.querySelectorAll(".city").forEach((b) => (b.onclick = () => save({ name: list[Number(b.dataset.i)].name, lat: list[Number(b.dataset.i)].lat, lon: list[Number(b.dataset.i)].lon })));
+          } catch (e2) { out.innerHTML = ""; err.textContent = A.errMsg(e2); }
+        };
+      },
+    });
+  };
+
   /* ================= Fiche détaillée ================= */
   A.openItemDetail = async (id) => {
     const it = await A.api("getItem", id);
@@ -146,6 +191,7 @@
           <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
           ${url ? `<div><a class="ext" style="margin:0" href="${esc(url)}" target="_blank" rel="noopener">Voir l'article ↗</a></div>` : ""}
           ${it.notes ? `<p class="muted" style="white-space:pre-wrap">${esc(it.notes)}</p>` : ""}
+          ${it.outfits && it.outfits.length ? `<div style="margin-top:10px"><span class="muted">Dans les tenues :</span> ${it.outfits.map((o) => `<button type="button" class="pl-chip" data-outfit="${o.id}">👔 ${esc(o.name)}</button>`).join(" ")}</div>` : ""}
           ${it.status === "owned" ? `<div class="subbox" style="margin-top:14px">
             <div class="card-head" style="margin-bottom:4px"><b>👕 Porté ${it.wear_count} fois</b>
               <button class="btn small primary" id="wear">Porté aujourd'hui</button></div>
@@ -175,6 +221,7 @@
         const on = (sel, fn) => { const el = A.$(sel, modal); if (el) el.onclick = fn; };
         on("#wear", async () => { await A.api("addWear", { item_id: id }); A.toast("Porté enregistré"); reload(); });
         modal.querySelectorAll("[data-wear-del]").forEach((b) => (b.onclick = async () => { await A.api("deleteWear", Number(b.dataset.wearDel)); reload(); }));
+        modal.querySelectorAll("[data-outfit]").forEach((b) => (b.onclick = () => { close(); A.state.outfitId = Number(b.dataset.outfit); A.state.view = "outfits"; A.refresh(); }));
         on("#edit", () => { close(); A.openItemForm({ item: it }); });
         on("#bought", () => { close(); A.openPurchaseForm(it); });
         on("#retire", () => { close(); A.openRetireForm(it); });

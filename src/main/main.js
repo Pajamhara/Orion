@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, nativeTheme } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, nativeTheme, net } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
@@ -7,6 +7,7 @@ const AdmZip = require("adm-zip");
 const config = require("./config");
 const db = require("./db");
 const updater = require("./updater");
+const weather = require("./weather");
 
 let win = null;
 let tray = null;
@@ -55,6 +56,36 @@ function cleanupPhotos() {
   }
 }
 
+
+/* ---------- Réseau : météo (Open-Meteo). Seul ce processus accède à Internet ; l'interface n'a aucun accès direct. ---------- */
+
+async function fetchJson(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const r = await net.fetch(url, { signal: ctrl.signal, headers: { "User-Agent": `Orion/${app.getVersion()} (https://github.com/Pajamhara/orion)` } });
+    if (!r.ok) throw new Error(`Le service météo a répondu par une erreur (${r.status}).`);
+    return await r.json();
+  } catch (e) {
+    if (e.name === "AbortError") throw new Error("Le service météo ne répond pas. Réessaie dans un instant.");
+    if (/net::|fetch failed|ENOTFOUND|ECONN/i.test(String(e.message))) throw new Error("Impossible de joindre le service météo : vérifie ta connexion Internet.");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let weatherCache = null;
+const localDay = () => new Date().toLocaleDateString("sv-SE");
+async function currentWeather(city) {
+  const key = `${city.lat},${city.lon},${localDay()}`;
+  if (weatherCache && weatherCache.key === key && Date.now() - weatherCache.at < 30 * 60 * 1000) return weatherCache.data;
+  const data = await weather.fetchForecast(fetchJson, city);
+  weatherCache = { key, at: Date.now(), data };
+  return data;
+}
+const slim = (i) => ({ id: i.id, name: i.name, brand: i.brand, size: i.size, category_name: i.category_name, category_emoji: i.category_emoji, category_color: i.category_color, cover: i.cover, role: i.role, wear_count: i.wear_count, last_worn: i.last_worn });
+
 /* ---------- API exposée au renderer ---------- */
 
 const api = {
@@ -92,6 +123,22 @@ const api = {
   },
 
   checkUpdates: () => updater.check({ isManual: true }),
+  // Météo et suggestion du jour
+  searchCity: ({ q }) => weather.searchCity(fetchJson, q),
+  setCity: (c) => { config.save({ city: c || null }); weatherCache = null; return config.get().city; },
+  suggestToday: async ({ shuffle = 0 } = {}) => {
+    const city = config.get().city;
+    if (!city) return { configured: false };
+    const w = await currentWeather(city);
+    const { items, outfits } = db.api.suggestionData();
+    const seed = Math.floor(Date.now() / 86400000) * 1000 + (Number(shuffle) | 0); // change chaque jour, et à chaque « autre suggestion »
+    const s = weather.suggest({ weather: w, items, outfits, today: localDay(), seed });
+    return {
+      configured: true, city, weather: w,
+      suggestion: { ...s, items: s.items.map(slim), outfits: s.outfits.map((o) => ({ id: o.id, name: o.name, items: o.items.map(slim) })) },
+    };
+  },
+
   updateDownload: () => updater.download(),
   updateInstall: () => updater.install(),
   updateOpenPage: () => updater.openPage(),

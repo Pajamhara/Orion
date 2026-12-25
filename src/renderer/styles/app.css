@@ -316,3 +316,46 @@ a.ext:hover { text-decoration: underline; }
 .update-card .note { color: var(--muted); margin: 18px 0 0; }
 .update-card .foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 @media (prefers-reduced-motion: reduce) { .update-card { animation: none; } }
+
+/* ---------- Orion : tenues, météo, tailles ---------- */
+.outfit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.outfit-card { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0; overflow: hidden; cursor: pointer; color: inherit; font: inherit; transition: border-color .15s, transform .15s; }
+.outfit-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.outfit-card .meta { padding: 10px 12px 12px; }
+.outfit-card .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collage { aspect-ratio: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; background: var(--surface-2); gap: 1px; }
+.collage.one { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.collage .c { background: var(--surface-2); overflow: hidden; position: relative; }
+.collage img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .2s; }
+.collage img.loaded { opacity: 1; }
+.collage .cell-ph, .collage .empty-ph { position: absolute; inset: 0; display: grid; place-items: center; font-size: 28px; color: var(--muted); }
+.collage .empty-ph { position: static; grid-column: 1 / -1; grid-row: 1 / -1; font-size: 46px; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 280px; overflow: auto; padding: 2px; }
+.tile { text-align: left; background: var(--surface-2); border: 2px solid transparent; border-radius: 10px; padding: 4px; cursor: pointer; color: inherit; font: inherit; }
+.tile[hidden] { display: none; }
+.tile.on { border-color: var(--accent); background: var(--accent-soft); }
+.tile .th { aspect-ratio: 3 / 4; border-radius: 6px; overflow: hidden; display: grid; place-items: center; font-size: 26px; background: var(--surface); }
+.tile .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile .nm { font-size: 12px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weather { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.weather .big { font-size: 40px; line-height: 1; }
+.sug-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px; }
+.sug-item { text-align: left; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 6px; cursor: pointer; color: inherit; font: inherit; }
+.sug-item:hover { border-color: var(--accent); }
+.sug-item .th { aspect-ratio: 3 / 4; border-radius: 6px; overflow: hidden; display: grid; place-items: center; font-size: 30px; background: var(--surface); }
+.sug-item .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sug-item .nm { font-weight: 600; font-size: 13px; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sug-item .sub { font-size: 11px; color: var(--muted); }
+ul.reasons { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+ul.reasons li { margin: 3px 0; }
+.pick.city { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); padding: 9px 4px; cursor: pointer; color: inherit; font: inherit; display: block; }
+.pick.city:hover { background: var(--surface-2); }
+.size-hint { margin: -4px 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 13px; }
+.size-hint[hidden] { display: none; }
+.brand { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.brand[hidden] { display: none; }
+.brand:last-child { border-bottom: 0; }
+.brand-head { display: flex; justify-content: space-between; margin-bottom: 4px; }
+.brand-sizes { font-size: 13px; line-height: 1.7; margin-bottom: 8px; }
+.brand-fit { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: 10px; }
+.badge.warn { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }

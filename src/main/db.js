@@ -24,6 +24,8 @@ const PHOTO_RE = /^[A-Za-z0-9-]{8,64}$/;
 function init(file) {
   db = new Database(file);
   db.pragma("foreign_keys = ON");
+  // Tri alphabétique français : insensible à la casse et aux accents (« Été » se range avec les E)
+  db.function("fold", { deterministic: true }, (v) => (v == null ? "" : String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae")));
   migrate();
   return db;
 }
@@ -82,6 +84,36 @@ function migrate() {
     const ins = db.prepare("INSERT INTO categories (name, emoji, color) VALUES (?, ?, ?)");
     for (const c of DEFAULT_CATEGORIES) ins.run(...c);
     db.pragma("user_version = 1");
+  }
+  if (version < 2) {
+    db.exec(`
+      CREATE TABLE outfits (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        notes      TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (date('now'))
+      );
+      CREATE TABLE outfit_items (
+        outfit_id INTEGER NOT NULL REFERENCES outfits(id) ON DELETE CASCADE,
+        item_id   INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+        position  INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (outfit_id, item_id)
+      );
+      CREATE INDEX idx_outfit_items_item ON outfit_items(item_id);
+      CREATE TABLE outfit_wears (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        outfit_id INTEGER NOT NULL REFERENCES outfits(id) ON DELETE CASCADE,
+        date      TEXT NOT NULL,
+        UNIQUE (outfit_id, date)
+      );
+      -- Avis sur la coupe d'une marque (taille petit / normal / grand) et notes libres
+      CREATE TABLE brand_notes (
+        brand TEXT PRIMARY KEY COLLATE NOCASE,
+        fit   TEXT NOT NULL DEFAULT 'normal' CHECK (fit IN ('small','normal','large')),
+        note  TEXT NOT NULL DEFAULT ''
+      );
+    `);
+    db.pragma("user_version = 2");
   }
 }
 
@@ -157,11 +189,28 @@ const SORTS = {
   price_asc: "(i.price IS NULL), i.price ASC, i.id DESC",
   worn: "wear_count DESC, i.id DESC",
   unworn: "wear_count ASC, COALESCE(i.purchase_date, i.created_at) ASC",
-  name: "i.name COLLATE NOCASE",
+  name: "fold(i.name)",
   priority: "i.priority ASC, (i.price IS NULL), i.price ASC, i.id DESC",
 };
 
 const withCpw = (r) => ({ ...r, cost_per_wear: r.price != null && r.wear_count > 0 ? r.price / r.wear_count : null });
+
+const outfitItems = (id) =>
+  db.prepare(`${ITEM_SELECT} JOIN outfit_items oi ON oi.item_id = i.id WHERE oi.outfit_id = ? ORDER BY oi.position`).all(id).map(withCpw);
+
+function cleanOutfit(d) {
+  const name = str(d.name, 80);
+  need(name, "Le nom de la tenue est obligatoire.");
+  const ids = [...new Set((Array.isArray(d.item_ids) ? d.item_ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 30);
+  need(ids.length > 0, "Choisis au moins une pièce.");
+  return { name, notes: str(d.notes, 500), item_ids: ids };
+}
+
+function setOutfitItems(outfitId, ids) {
+  db.prepare("DELETE FROM outfit_items WHERE outfit_id = ?").run(outfitId);
+  const ins = db.prepare("INSERT INTO outfit_items (outfit_id, item_id, position) SELECT ?, id, ? FROM items WHERE id = ?");
+  ids.forEach((id, i) => ins.run(outfitId, i, id));
+}
 
 const api = {
   meta: () => ({
@@ -215,6 +264,7 @@ const api = {
       ...withCpw(item),
       photos: db.prepare("SELECT file FROM item_photos WHERE item_id = ? ORDER BY position, id").all(id).map((r) => r.file),
       wears: db.prepare("SELECT id, date FROM wears WHERE item_id = ? ORDER BY date DESC, id DESC LIMIT 200").all(id),
+      outfits: db.prepare("SELECT o.id, o.name FROM outfits o JOIN outfit_items oi ON oi.outfit_id = o.id WHERE oi.item_id = ? ORDER BY fold(o.name)").all(id),
     };
   },
 
@@ -269,6 +319,141 @@ const api = {
 
   restoreItem: (id) =>
     db.prepare("UPDATE items SET status = 'owned', retired_reason = NULL, retired_date = NULL, sold_price = NULL WHERE id = ?").run(id).changes,
+
+  /* ----- Tenues : plusieurs pièces associées, portées d'un coup ----- */
+  listOutfits: () => {
+    const rows = db
+      .prepare(
+        `SELECT o.*,
+           (SELECT COUNT(*) FROM outfit_items oi WHERE oi.outfit_id = o.id) AS item_count,
+           (SELECT COUNT(*) FROM outfit_items oi JOIN items i ON i.id = oi.item_id WHERE oi.outfit_id = o.id AND i.status != 'owned') AS unavailable,
+           (SELECT COUNT(*) FROM outfit_wears w WHERE w.outfit_id = o.id) AS wear_count,
+           (SELECT MAX(date) FROM outfit_wears w WHERE w.outfit_id = o.id) AS last_worn
+         FROM outfits o ORDER BY fold(o.name)`
+      )
+      .all();
+    const covers = db.prepare(
+      `SELECT (SELECT file FROM item_photos p WHERE p.item_id = i.id ORDER BY position, id LIMIT 1) AS cover, c.emoji AS emoji, c.color AS color
+       FROM outfit_items oi JOIN items i ON i.id = oi.item_id LEFT JOIN categories c ON c.id = i.category_id
+       WHERE oi.outfit_id = ? ORDER BY oi.position LIMIT 4`
+    );
+    return rows.map((r) => ({ ...r, covers: covers.all(r.id) }));
+  },
+
+  getOutfit: (id) => {
+    const o = db.prepare("SELECT * FROM outfits WHERE id = ?").get(id);
+    need(o, "Tenue introuvable.");
+    return {
+      ...o,
+      items: outfitItems(id),
+      wears: db.prepare("SELECT date FROM outfit_wears WHERE outfit_id = ? ORDER BY date DESC LIMIT 60").all(id).map((w) => w.date),
+    };
+  },
+
+  addOutfit: (data) =>
+    db.transaction(() => {
+      const c = cleanOutfit(data);
+      need(!db.prepare("SELECT 1 FROM outfits WHERE fold(name) = fold(?)").get(c.name), "Une tenue porte déjà ce nom.");
+      const id = db.prepare("INSERT INTO outfits (name, notes) VALUES (?, ?)").run(c.name, c.notes).lastInsertRowid;
+      setOutfitItems(id, c.item_ids);
+      return id;
+    })(),
+
+  updateOutfit: (id, data) =>
+    db.transaction(() => {
+      const c = cleanOutfit(data);
+      need(!db.prepare("SELECT 1 FROM outfits WHERE fold(name) = fold(?) AND id != ?").get(c.name, id), "Une tenue porte déjà ce nom.");
+      const r = db.prepare("UPDATE outfits SET name = ?, notes = ? WHERE id = ?").run(c.name, c.notes, id).changes;
+      setOutfitItems(id, c.item_ids);
+      return r;
+    })(),
+
+  deleteOutfit: (id) => db.prepare("DELETE FROM outfits WHERE id = ?").run(id).changes,
+
+  // Porter une tenue : chaque pièce possédée reçoit un port à cette date (une seule fois par jour et par pièce)
+  wearOutfit: ({ id, date }) =>
+    db.transaction(() => {
+      need(db.prepare("SELECT 1 FROM outfits WHERE id = ?").get(id), "Tenue introuvable.");
+      const d = isDate(date) ? date : localDate();
+      let worn = 0, skipped = 0;
+      for (const it of outfitItems(id)) {
+        if (it.status !== "owned") { skipped++; continue; }
+        api.addWear({ item_id: it.id, date: d });
+        worn++;
+      }
+      db.prepare("INSERT OR IGNORE INTO outfit_wears (outfit_id, date) VALUES (?, ?)").run(id, d);
+      return { worn, skipped, date: d };
+    })(),
+
+  // Données pour la suggestion du jour : pièces possédées et tenues complètes
+  suggestionData: () => ({
+    items: api.listItems({ status: "owned" }),
+    outfits: db.prepare("SELECT o.id, o.name, (SELECT MAX(date) FROM outfit_wears w WHERE w.outfit_id = o.id) AS last_worn FROM outfits o").all()
+      .map((o) => ({ ...o, items: outfitItems(o.id) })),
+  }),
+
+  /* ----- Tailles par marque ----- */
+  sizesOverview: () => {
+    const rows = db
+      .prepare(
+        `SELECT MIN(TRIM(i.brand)) AS brand, i.category_id, COALESCE(c.name, 'Sans catégorie') AS category_name, COALESCE(c.emoji, '📦') AS category_emoji,
+                UPPER(TRIM(i.size)) AS size, COUNT(*) AS n
+         FROM items i LEFT JOIN categories c ON c.id = i.category_id
+         WHERE i.status != 'wishlist' AND TRIM(i.size) != ''
+         GROUP BY fold(TRIM(i.brand)), i.category_id, UPPER(TRIM(i.size))`
+      )
+      .all();
+    const brands = new Map(), cats = new Map();
+    const bySize = (a, b) => b.n - a.n || a.size.localeCompare(b.size, "fr", { numeric: true });
+    for (const r of rows) {
+      if (r.brand) {
+        const key = r.brand.toLowerCase();
+        const b = brands.get(key) || { brand: r.brand, total: 0, categories: new Map() };
+        const c = b.categories.get(r.category_id ?? 0) || { id: r.category_id, name: r.category_name, emoji: r.category_emoji, sizes: [] };
+        c.sizes.push({ size: r.size, n: r.n }); b.categories.set(r.category_id ?? 0, c); b.total += r.n; brands.set(key, b);
+      }
+      const g = cats.get(r.category_id ?? 0) || { id: r.category_id, name: r.category_name, emoji: r.category_emoji, sizes: new Map(), total: 0 };
+      g.sizes.set(r.size, (g.sizes.get(r.size) || 0) + r.n); g.total += r.n; cats.set(r.category_id ?? 0, g);
+    }
+    const notes = new Map(db.prepare("SELECT brand, fit, note FROM brand_notes").all().map((n) => [n.brand.toLowerCase(), n]));
+    for (const [key, n] of notes) if (!brands.has(key)) brands.set(key, { brand: n.brand, total: 0, categories: new Map() });
+    const brandList = [...brands.entries()].map(([key, b]) => {
+      const n = notes.get(key);
+      const categories = [...b.categories.values()].map((c) => { c.sizes.sort(bySize); return { ...c, usual: c.sizes[0].size }; });
+      return { brand: b.brand, total: b.total, categories: categories.sort((x, y) => y.sizes.reduce((s, z) => s + z.n, 0) - x.sizes.reduce((s, z) => s + z.n, 0)), fit: n ? n.fit : "normal", note: n ? n.note : "" };
+    }).sort((a, b) => b.total - a.total || a.brand.localeCompare(b.brand, "fr"));
+    const categories = [...cats.values()].map((g) => {
+      const sizes = [...g.sizes.entries()].map(([size, n]) => ({ size, n })).sort(bySize);
+      return { id: g.id, name: g.name, emoji: g.emoji, total: g.total, sizes, usual: sizes[0].size };
+    }).sort((a, b) => b.total - a.total);
+    return { brands: brandList, categories };
+  },
+
+  setBrandNote: ({ brand, fit, note }) => {
+    const b = str(brand, 60);
+    need(b, "La marque est obligatoire.");
+    const f = ["small", "normal", "large"].includes(fit) ? fit : "normal", n = str(note, 300);
+    if (f === "normal" && !n) return db.prepare("DELETE FROM brand_notes WHERE brand = ?").run(b).changes;
+    return db.prepare("INSERT INTO brand_notes (brand, fit, note) VALUES (?, ?, ?) ON CONFLICT(brand) DO UPDATE SET fit = excluded.fit, note = excluded.note").run(b, f, n).changes;
+  },
+
+  // « Chez cette marque, tu prends en général… » : aide à la saisie de la taille d'un vêtement
+  sizeHint: ({ brand, category_id }) => {
+    const b = str(brand, 60);
+    if (!b) return null;
+    const rows = db
+      .prepare(
+        `SELECT UPPER(TRIM(size)) AS size, category_id, COUNT(*) AS n FROM items
+         WHERE status != 'wishlist' AND TRIM(size) != '' AND fold(TRIM(brand)) = fold(?) GROUP BY UPPER(TRIM(size)), category_id`
+      )
+      .all(b);
+    const note = db.prepare("SELECT fit, note FROM brand_notes WHERE brand = ?").get(b);
+    const pick = (list) => { const m = new Map(); for (const r of list) m.set(r.size, (m.get(r.size) || 0) + r.n); return [...m.entries()].map(([size, n]) => ({ size, n })).sort((x, y) => y.n - x.n || x.size.localeCompare(y.size, "fr", { numeric: true })); };
+    const same = category_id ? pick(rows.filter((r) => r.category_id === Number(category_id))) : [];
+    const sizes = same.length ? same : pick(rows);
+    if (!sizes.length && !note) return null;
+    return { brand: b, scope: same.length ? "category" : "brand", usual: sizes.length ? sizes[0].size : null, sizes, fit: note ? note.fit : "normal", note: note ? note.note : "" };
+  },
 
   /* ----- Portés ----- */
   addWear: ({ item_id, date }) => {

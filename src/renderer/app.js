@@ -3,7 +3,9 @@
   const NAV = [
     ["dashboard", "🏠", "Tableau de bord"],
     ["wardrobe", "👕", "Garde-robe"],
+    ["outfits", "👔", "Tenues"],
     ["wishlist", "🛍️", "Envies"],
+    ["sizes", "📏", "Tailles"],
     ["stats", "📊", "Statistiques"],
     ["categories", "🏷️", "Catégories"],
   ];
@@ -28,6 +30,7 @@
 
   A.go = (view) => {
     A.state.view = view;
+    A.state.outfitId = null; // un clic dans le menu ramène toujours à la liste
     A.refresh();
   };
 
